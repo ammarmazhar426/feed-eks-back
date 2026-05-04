@@ -21,6 +21,19 @@ jobs:
           source: "."
           target: "/home/ubuntu/backend/"
 
+      - name: Update Kubernetes Secret
+        uses: appleboy/ssh-action@v0.1.10
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+            kubectl delete secret backend-secret -n production --ignore-not-found
+            kubectl create secret generic backend-secret \
+              --namespace production \
+              --from-literal=MONGO_URI="${{ secrets.MONGO_URI }}"
+
       - name: Build Docker image and Deploy
         uses: appleboy/ssh-action@v0.1.10
         with:
@@ -29,19 +42,11 @@ jobs:
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script: |
             cd /home/ubuntu/backend
-
-            # Docker image build karo
             docker build -t ammar456/feed-backend-helm-img:${{ github.sha }} .
-
-            # Docker Hub pe push karo
             echo "${{ secrets.DOCKER_PASSWORD }}" | docker login -u "${{ secrets.DOCKER_USERNAME }}" --password-stdin
             docker push ammar456/feed-backend-helm-img:${{ github.sha }}
-
-            # Helm upgrade karo
             export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
             helm upgrade backend-chart /home/ubuntu/backend/helm \
               --namespace production \
               --set image.tag=${{ github.sha }}
-
-            # Purani images clean karo
             docker image prune -f
